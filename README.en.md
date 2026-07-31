@@ -65,5 +65,12 @@ This repository incorporates MIT-licensed work from:
 - [fcakyon/phd-skills](https://github.com/fcakyon/phd-skills)
 - [plll4zzx/paper-harness](https://github.com/plll4zzx/paper-harness)
 
-The original license and provenance files are retained. See the plugin's `UPSTREAM_PROVENANCE.md` for pinned commits.
+## Acknowledgements
 
+Our sincere thanks to the authors and contributors of [fcakyon/phd-skills](https://github.com/fcakyon/phd-skills) for the rigorous foundation in research workflows, paper writing, experiment design, reproduction methodology, and research-integrity guardrails.
+
+Our sincere thanks to the authors and contributors of [plll4zzx/paper-harness](https://github.com/plll4zzx/paper-harness) for the essential implementation of paper-to-code mapping, reproduction-kit generation, and auditable experiment execution.
+
+ResearchX Skill for Codex is possible because of their work and their decision to share it as open source.
+
+The original license and provenance files are retained. See the plugin's `UPSTREAM_PROVENANCE.md` for pinned commits.

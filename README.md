@@ -144,5 +144,12 @@ py -3 -m pip install -r ".\plugins\phd-skills-codex\skills\paperharness\vendor\r
 - [fcakyon/phd-skills](https://github.com/fcakyon/phd-skills)
 - [plll4zzx/paper-harness](https://github.com/plll4zzx/paper-harness)
 
-详细 commit 固定信息见 [UPSTREAM_PROVENANCE.md](plugins/phd-skills-codex/UPSTREAM_PROVENANCE.md)。许可证文本保留在仓库根目录和插件目录中。
+## 致谢
 
+衷心感谢 [fcakyon/phd-skills](https://github.com/fcakyon/phd-skills) 的作者与所有贡献者，为科研工作流、论文写作、实验设计、复现方法和研究完整性守护提供了系统而扎实的基础。
+
+衷心感谢 [plll4zzx/paper-harness](https://github.com/plll4zzx/paper-harness) 的作者与所有贡献者，为论文与代码映射、复现 kit 生成和可审计实验执行提供了关键实现。
+
+ResearchX Skill for Codex 的适配与整合建立在这两个项目的工作之上。感谢他们选择开放源码，使这些研究工具能够被继续扩展并服务更多使用者。
+
+详细 commit 固定信息见 [UPSTREAM_PROVENANCE.md](plugins/phd-skills-codex/UPSTREAM_PROVENANCE.md)。许可证文本保留在仓库根目录和插件目录中。
