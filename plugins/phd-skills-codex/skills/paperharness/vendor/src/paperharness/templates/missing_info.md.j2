@@ -1,0 +1,33 @@
+# Missing Information
+
+Blocking missing information belongs here. Non-blocking review items are listed separately below.
+
+{% for item in kit.missing_info %}
+- {{ item }}
+{% else %}
+- No missing information was detected by the MVP heuristics.
+{% endfor %}
+
+## Review Required
+
+{% for item in kit.review_required %}
+- {{ item.experiment_id }}: {{ item.issue_type }}{% if item.symbols %} ({{ item.symbols | join(", ") }}){% endif %}; severity={{ item.severity }}; {{ item.message }}
+{% else %}
+- No non-blocking review items detected.
+{% endfor %}
+
+## Per-experiment blockers
+
+{% for exp in kit.experiments %}
+### {{ exp.id }}
+
+- Implementation status: {{ exp.implementation_status }}
+- Unmatched paper symbols: {{ exp.unmatched_paper_symbols | join(", ") if exp.unmatched_paper_symbols else "none" }}
+- Risks: {{ exp.risks | join("; ") if exp.risks else "none recorded" }}
+- Missing pieces:
+{% for item in missing_per_experiment.get(exp.id, []) %}
+  - {{ item }}
+{% else %}
+  - none recorded
+{% endfor %}
+{% endfor %}

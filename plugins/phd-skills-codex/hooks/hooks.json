@@ -1,0 +1,137 @@
+{
+  "description": "Codex lifecycle adaptation of phd-skills v1.3.0 research guardrails.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" citation",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','citation'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 10,
+            "statusMessage": "Checking citation integrity"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" remote-edit",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','remote-edit'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 10,
+            "statusMessage": "Checking remote edit safety"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" outbound",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','outbound'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 10,
+            "statusMessage": "Checking outbound evidence"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" long-job",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','long-job'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 10,
+            "statusMessage": "Checking training launch"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" destructive",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','destructive'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 10,
+            "statusMessage": "Checking destructive path"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" latex",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','latex'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 40,
+            "statusMessage": "Compiling edited LaTeX"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" jargon",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','jargon'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 10,
+            "statusMessage": "Checking internal jargon"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" timezone",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','timezone'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 10,
+            "statusMessage": "Checking timezone consistency"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" visual",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','visual'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 10,
+            "statusMessage": "Checking generated visuals"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" stop-review",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','stop-review'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 310,
+            "statusMessage": "Running independent research review",
+            "additionalContextLimit": 5000
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" notify",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','notify'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 3,
+            "statusMessage": "Sending configured notification"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/codex_hook.py\" save-state",
+            "commandWindows": "py -3 -c \"import os,runpy,sys;sys.argv=['codex_hook.py','save-state'];runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'scripts','codex_hook.py'),run_name='__main__')\"",
+            "timeout": 10,
+            "statusMessage": "Saving research state"
+          }
+        ]
+      }
+    ]
+  }
+}

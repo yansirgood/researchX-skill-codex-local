@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+
+ROOT = Path(__file__).resolve().parents[1]
+KIT_PATH = ROOT / "reprokit.yaml"
+RUNS = ROOT / "runs"
+
+
+def load_kit():
+    if yaml is None:
+        raise SystemExit("PyYAML is required to read reprokit.yaml")
+    return yaml.safe_load(KIT_PATH.read_text(encoding="utf-8"))
+
+
+def experiments(kit):
+    return kit.get("experiments", [])
+
+
+def find_experiment(kit, experiment_id):
+    for exp in experiments(kit):
+        if exp["id"] == experiment_id:
+            return exp
+    raise SystemExit(f"unknown experiment_id: {experiment_id}")
+
+
+def inspect(args):
+    kit = load_kit()
+    project = kit.get("project", {})
+    repo = kit.get("repo", {})
+    print(f"Project: {project.get('name')}")
+    print(f"Paper: {project.get('paper_path')}")
+    print(f"Repository: {project.get('repo_path') or project.get('repo_url')}")
+    print(f"Language: {repo.get('language')}")
+    print(f"Experiments: {len(experiments(kit))}")
+    print("Missing information:")
+    for item in kit.get("missing_info", []) or ["none recorded"]:
+        print(f"- {item}")
+    print("Review required:")
+    for item in kit.get("review_required", []) or ["none recorded"]:
+        if isinstance(item, dict):
+            symbols = ", ".join(item.get("symbols") or [])
+            detail = f" ({symbols})" if symbols else ""
+            print(f"- {item.get('severity', 'review')}: {item.get('issue_type')}{detail}: {item.get('message')}")
+        else:
+            print(f"- {item}")
+
+
+def list_experiments(args):
+    kit = load_kit()
+    for exp in experiments(kit):
+        print(
+            f"{exp['id']}\tstatus={exp.get('status')}\tconfidence={exp.get('confidence')}\t"
+            f"implementation={exp.get('implementation_status')}"
+        )
+
+
+def status(args):
+    kit = load_kit()
+    state = kit.get("state", {}).get("experiments", {})
+    for exp in experiments(kit):
+        runtime = read_json(RUNS / exp["id"] / "status.json", default={})
+        print(f"{exp['id']}: planned={exp.get('status')} runtime={runtime.get('status', state.get(exp['id'], {}).get('status', 'not_started'))}")
+
+
+def setup(args):
+    kit = load_kit()
+    command = (kit.get("repo", {}).get("environment", {}).get("install_commands") or [None])[0]
+    if not command:
+        raise SystemExit("setup command missing; mark setup as blocked")
+    run_command("setup", "setup", command, dry_run=args.dry_run, yes=args.yes)
+
+
+def smoke(args):
+    kit = load_kit()
+    failures = 0
+    for exp in experiments(kit):
+        command = exp.get("smoke", {}).get("command")
+        if not command:
+            mark_status(exp["id"], "blocked", "smoke command missing")
+            continue
+        try:
+            run_command(exp["id"], "smoke", command, dry_run=args.dry_run, yes=args.yes)
+        except SystemExit as exc:
+            failures += 1
+            print(f"  ! {exp['id']} smoke failed: exit={exc.code}; continuing with next experiment")
+    if failures:
+        raise SystemExit(1)
+
+
+def prepare_data(args):
+    kit = load_kit()
+    failures = 0
+    for exp in experiments(kit):
+        command = exp.get("data", {}).get("command")
+        if not command:
+            print(f"warning: {exp['id']} has no data preparation command; status is data_unknown")
+            mark_status(exp["id"], "data_unknown", "data preparation command missing")
+            continue
+        try:
+            run_command(exp["id"], "data", command, dry_run=args.dry_run, yes=args.yes)
+        except SystemExit as exc:
+            failures += 1
+            print(f"  ! {exp['id']} prepare-data failed: exit={exc.code}; continuing")
+    if failures:
+        raise SystemExit(1)
+
+
+def run(args):
+    kit = load_kit()
+    exp = find_experiment(kit, args.experiment_id)
+    if exp.get("implementation_status") in {"missing", "partial_candidate"} and not args.allow_partial:
+        raise SystemExit(
+            "experiment is not marked as a complete implementation candidate; rerun with --allow-partial "
+            "only if you explicitly accept this limitation"
+        )
+    unmet = _unmet_dependencies(exp)
+    if unmet and not args.ignore_deps:
+        raise SystemExit(
+            "unmet dependencies: " + ", ".join(unmet)
+            + ". Run them first (in order) or pass --ignore-deps to override."
+        )
+    command = exp.get("run", {}).get("command")
+    if not command:
+        mark_status(exp["id"], "blocked", "run command missing")
+        raise SystemExit("run command missing")
+    run_command(exp["id"], "run", command, dry_run=args.dry_run, yes=args.yes)
+
+
+def _unmet_dependencies(exp):
+    unmet = []
+    for dep_id in exp.get("depends_on") or []:
+        runtime = read_json(RUNS / dep_id / "status.json", default={})
+        status = runtime.get("status", "not_started")
+        if not (status == "run_completed" or status == "evaluate_completed"):
+            unmet.append(f"{dep_id} (status={status})")
+    return unmet
+
+
+def evaluate(args):
+    kit = load_kit()
+    exp = find_experiment(kit, args.experiment_id)
+    command = exp.get("evaluate", {}).get("command")
+    if not command:
+        mark_status(exp["id"], "blocked", "evaluation command missing")
+        raise SystemExit("evaluation command missing")
+    run_command(exp["id"], "evaluate", command, dry_run=args.dry_run, yes=args.yes)
+
+
+def collect(args):
+    RUNS.mkdir(exist_ok=True)
+    payload = {
+        "timestamp": now(),
+        "platform": platform.platform(),
+        "python": sys.version,
+        "cwd": os.getcwd(),
+    }
+    write_json(RUNS / "metadata.json", payload)
+    print(RUNS / "metadata.json")
+
+
+def report(args):
+    kit = load_kit()
+    lines = [
+        "# Reproducibility Report",
+        "",
+        "## Summary",
+        "",
+        f"- Project: {kit.get('project', {}).get('name')}",
+        f"- Paper: {kit.get('paper', {}).get('title')}",
+        "- Reproduction status: generated report from available run metadata",
+        "- Reproducibility level: Level 1 - Mapped",
+        "",
+        "## Experiments",
+        "",
+    ]
+    for exp in experiments(kit):
+        runtime = read_json(RUNS / exp["id"] / "status.json", default={})
+        lines.extend(
+            [
+                f"### {exp['id']}",
+                "",
+                f"- Planned status: {exp.get('status')}",
+                f"- Runtime status: {runtime.get('status', 'not_started')}",
+                f"- Implementation status: {exp.get('implementation_status')}",
+                f"- Confidence: {exp.get('confidence')}",
+                f"- Run command: `{exp.get('run', {}).get('command') or 'missing'}`",
+                f"- Evaluate command: `{exp.get('evaluate', {}).get('command') or 'missing'}`",
+                f"- Unmatched paper symbols: {', '.join(exp.get('unmatched_paper_symbols') or []) or 'none'}",
+                "",
+                "Symbol mappings:",
+                "",
+            ]
+        )
+        mappings = exp.get("symbol_mappings") or {}
+        if mappings:
+            for paper_symbol, code_symbol in mappings.items():
+                lines.append(f"- `{paper_symbol}` -> `{code_symbol or 'unmatched'}`")
+        else:
+            lines.append("- none detected")
+        lines.extend(["", "Risks:", ""])
+        for risk in exp.get("risks") or ["none recorded"]:
+            lines.append(f"- {risk}")
+        lines.extend(["", "Evidence:", ""])
+        for item in exp.get("evidence") or []:
+            if isinstance(item, dict):
+                source = f" Source: `{item.get('source_path')}`." if item.get("source_path") else ""
+                lines.append(f"- {item.get('message')}{source}")
+            else:
+                lines.append(f"- {item}")
+        lines.append("")
+    lines.extend(["## Missing Information", ""])
+    for item in kit.get("missing_info") or ["none recorded"]:
+        lines.append(f"- {item}")
+    lines.extend(["", "## Review Required", ""])
+    for item in kit.get("review_required") or ["none recorded"]:
+        if isinstance(item, dict):
+            symbols = ", ".join(item.get("symbols") or [])
+            lines.append(
+                f"- {item.get('experiment_id')}: {item.get('issue_type')} ({symbols}); "
+                f"severity={item.get('severity')}; {item.get('message')}"
+            )
+        else:
+            lines.append(f"- {item}")
+    path = ROOT / "reproducibility_report.md"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    print(path)
+
+
+def validate(args):
+    errors = []
+    warnings = []
+    ok = []
+    if not KIT_PATH.exists():
+        errors.append("reprokit.yaml missing")
+        return print_validation(ok, warnings, errors)
+    try:
+        kit = load_kit()
+    except Exception as exc:
+        errors.append(f"reprokit.yaml parse failed: {exc}")
+        return print_validation(ok, warnings, errors)
+    ok.append("reprokit.yaml parsed")
+    for field in ("schema_version", "project", "paper", "repo", "experiments"):
+        if field in kit:
+            ok.append(f"{field} found")
+        else:
+            errors.append(f"{field} missing")
+    for exp in experiments(kit):
+        exp_id = exp.get("id")
+        if exp_id:
+            ok.append(f"experiment id found: {exp_id}")
+        else:
+            errors.append("experiment missing id")
+        command_fields = ("setup", "data", "smoke", "run", "evaluate")
+        has_command = any((exp.get(field) or {}).get("command") for field in command_fields)
+        if exp.get("implementation_status") == "complete_candidate" and not has_command:
+            errors.append(f"{exp_id or '<unknown>'} complete_candidate has no command")
+        if exp.get("unmatched_paper_symbols"):
+            warnings.append(f"{exp_id} has unmatched paper symbols")
+    refs = ROOT / "references"
+    if refs.exists():
+        ok.append("references directory found")
+    else:
+        errors.append("references directory missing")
+    if (ROOT / "assets" / "report_template.md").exists():
+        ok.append("report template found")
+    else:
+        errors.append("report template missing")
+    print_validation(ok, warnings, errors)
+
+
+def print_validation(ok, warnings, errors):
+    for item in ok:
+        print(f"OK {item}")
+    for item in warnings:
+        print(f"WARN {item}")
+    for item in errors:
+        print(f"ERROR {item}")
+    print(f"Summary: {len(ok)} OK, {len(warnings)} WARN, {len(errors)} ERROR")
+    if errors:
+        raise SystemExit(1)
+
+
+DANGEROUS_TOKENS = (
+    "rm -rf",
+    " :(){",
+    "mkfs",
+    "shutdown",
+    "reboot",
+    "dd if=",
+    "> /dev/sd",
+    "curl ",
+    "wget ",
+)
+
+
+def _allow_run(dry_run, yes):
+    return bool(dry_run) or bool(yes) or os.environ.get("REPRO_YES") == "1"
+
+
+def _command_is_dangerous(command):
+    return any(token in command for token in DANGEROUS_TOKENS)
+
+
+def run_command(experiment_id, phase, command, dry_run=False, yes=False):
+    kit = load_kit()
+    repo_path = kit.get("project", {}).get("repo_path")
+    cwd = Path(repo_path).resolve() if repo_path and Path(repo_path).exists() else ROOT.parent
+    out_dir = RUNS / experiment_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    log_path = out_dir / f"{phase}.log"
+    danger = _command_is_dangerous(command)
+    if dry_run:
+        print(f"[dry-run] $ {command}")
+    else:
+        print(f"$ {command}")
+    print(f"  cwd={cwd}")
+    if danger:
+        print("  ! command contains a destructive-looking token; refusing without --yes")
+    if dry_run or (danger and not yes):
+        with log_path.open("w", encoding="utf-8") as log:
+            log.write(f"# dry-run (executed=False)\n$ {command}\ncwd={cwd}\n")
+        mark_status(experiment_id, phase + "_dry_run", "dry-run or unsafe command refused", None)
+        if danger and not (dry_run or yes):
+            raise SystemExit(2)
+        return
+    with log_path.open("w", encoding="utf-8") as log:
+        log.write(f"$ {command}\n")
+        log.write(f"cwd={cwd}\n")
+        proc = subprocess.run(command, shell=True, cwd=cwd, text=True, stdout=log, stderr=subprocess.STDOUT)
+    mark_status(experiment_id, "failed" if proc.returncode else phase + "_completed", None, proc.returncode)
+    if proc.returncode:
+        raise SystemExit(proc.returncode)
+
+
+def mark_status(experiment_id, status, reason=None, returncode=None):
+    payload = {"status": status, "reason": reason, "returncode": returncode, "updated": now()}
+    write_json(RUNS / experiment_id / "status.json", payload)
+
+
+def read_json(path, default):
+    if not path.exists():
+        return default
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _add_exec_flags(parser):
+    parser.add_argument("--dry-run", action="store_true", help="Log the command without executing it.")
+    parser.add_argument("--yes", action="store_true", help="Execute commands that look destructive (rm -rf, curl, etc).")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("inspect").set_defaults(func=inspect)
+    sub.add_parser("list").set_defaults(func=list_experiments)
+    sub.add_parser("status").set_defaults(func=status)
+    setup_p = sub.add_parser("setup")
+    _add_exec_flags(setup_p)
+    setup_p.set_defaults(func=setup)
+    smoke_p = sub.add_parser("smoke")
+    _add_exec_flags(smoke_p)
+    smoke_p.set_defaults(func=smoke)
+    data_p = sub.add_parser("prepare-data")
+    _add_exec_flags(data_p)
+    data_p.set_defaults(func=prepare_data)
+    sub.add_parser("validate").set_defaults(func=validate)
+    run_p = sub.add_parser("run")
+    run_p.add_argument("experiment_id")
+    run_p.add_argument("--allow-partial", action="store_true")
+    run_p.add_argument("--ignore-deps", action="store_true", help="Run even if depends_on experiments have not completed.")
+    _add_exec_flags(run_p)
+    run_p.set_defaults(func=run)
+    eval_p = sub.add_parser("evaluate")
+    eval_p.add_argument("experiment_id")
+    _add_exec_flags(eval_p)
+    eval_p.set_defaults(func=evaluate)
+    sub.add_parser("collect").set_defaults(func=collect)
+    sub.add_parser("report").set_defaults(func=report)
+    args = parser.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,20 @@
+{
+  "name": "researchX-skill-codex-local",
+  "interface": {
+    "displayName": "ResearchX Skill for Codex"
+  },
+  "plugins": [
+    {
+      "name": "phd-skills-codex",
+      "source": {
+        "source": "local",
+        "path": "./plugins/phd-skills-codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Research"
+    }
+  ]
+}

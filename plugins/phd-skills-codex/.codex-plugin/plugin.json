@@ -1,0 +1,39 @@
+{
+  "name": "phd-skills-codex",
+  "version": "1.3.0+codex.20260731",
+  "description": "A behavior-preserving Codex port of phd-skills with PaperHarness built in for auditable paper and baseline reproduction.",
+  "author": {
+    "name": "fcakyon and contributors; Codex adaptation"
+  },
+  "homepage": "https://github.com/yansirgood/researchX-skill-codex-local",
+  "repository": "https://github.com/yansirgood/researchX-skill-codex-local",
+  "license": "MIT",
+  "keywords": [
+    "research",
+    "paper-reproduction",
+    "paperharness",
+    "machine-learning",
+    "experiments",
+    "latex",
+    "citations"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "PHD Skills for Codex",
+    "shortDescription": "Research guardrails and auditable paper reproduction.",
+    "longDescription": "Preserves the phd-skills research workflows, commands, agents, and guardrails on Codex, and embeds PaperHarness to compile papers and repositories into evidence-backed reproduction kits.",
+    "developerName": "fcakyon and contributors; Codex adaptation",
+    "category": "Research",
+    "capabilities": [
+      "Research workflows",
+      "Paper reproduction",
+      "Lifecycle hooks",
+      "Custom agents"
+    ],
+    "defaultPrompt": [
+      "Use $reproduce to map this paper and repository before running anything.",
+      "Use $phd-xray to audit my paper against its code and results.",
+      "Use $phd-help to show every workflow and guardrail."
+    ]
+  }
+}
